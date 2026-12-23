@@ -439,6 +439,7 @@
             font-size: 18px;
         }
         .modal p { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+        #konflikTeks { white-space: pre-line; overflow-wrap: anywhere; }
         .modal .btn-group { margin: 0; }
         .modal .btn-cancel { background: var(--line); color: var(--ink); }
         .modal .btn-confirm { background: var(--err); color: #fff; }
@@ -817,8 +818,9 @@
         let n = num.replace(/\D/g, '');
         if (n.startsWith('60')) n = n.substring(2);
         if (n.startsWith('0')) n = n.substring(1);
+        if (n.length === 9 && n[0] === '3') return `03-${n.substring(1,5)} ${n.substring(5)}`;          // talian tetap Selangor/KL
         if (n.length === 9) return `0${n.substring(0,2)}-${n.substring(2,5)} ${n.substring(5)}`;
-        if (n.length === 10) return `0${n.substring(0,3)}-${n.substring(3,6)} ${n.substring(6)}`;
+        if (n.length === 10) return `0${n.substring(0,2)}-${n.substring(2,6)} ${n.substring(6)}`;        // 011, 015
         return num;
     };
 
@@ -1057,7 +1059,59 @@
         simpan();
     }
 
-    function hantar() {
+    // 23 Dis 2026 (audit no. 5): sebelum apa-apa dihantar, tentukan sama ada borang ini pembetulan hebahan terakhir
+    // atau arwah lain. Dahulu diteka daripada nama: arwah baru boleh menimpa rekod (dan post kumpulan) arwah lama.
+    // Pulangkan ID untuk dihantar, atau null jika dibatalkan. Tiada panggilan rangkaian di sini, supaya WhatsApp
+    // masih dibuka dalam klik yang sama (elak sekatan pop-up).
+    async function tentukanId() {
+        const d = bacaDraf();
+        const nama = gV('nm').toUpperCase().trim(), trk = gV('trk');
+        if (!d || !d.id) return idBaru();
+        if (d.nama === nama && d.trk === trk) return d.id;      // hebahan sama: hantar semula = kemas kini, bukan rekod kedua
+
+        const p = await tanya('Pembetulan atau Arwah Baru?',
+            `Hebahan terakhir dari telefon ini: ${d.nama} (${fmtD(d.trk)}).\n\nBorang sekarang: ${nama} (${fmtD(trk)}).`,
+            'Arwah baru', 'Pembetulan hebahan terakhir');
+        if (!p) { toast('Belum dihantar.', 'warn'); return null; }
+        if (p === 'b') return d.id;
+
+        // Arwah baru: maklumat arwah lama yang tertinggal dalam borang?
+        const sama = (id, lama) => !!lama && gV(id).trim() === lama;
+        const baki = [];
+        if (sama('ws', d.ws)) baki.push(['No. waris', fmtPh(gV('ws').trim()) + (gV('hbg').trim() ? ` (${gV('hbg').toUpperCase().trim()})` : ''), ['ws', 'hbg']]);
+        if (sama('alm', d.alm)) baki.push(['Alamat', gV('alm').toUpperCase().trim(), ['alm']]);
+        if (gV('thl') === 'EX' && sama('thlEx', d.thlEx)) baki.push(['Tahlil', gV('thlEx').toUpperCase().trim(), ['thlEx']]);
+        if (baki.length) {
+            const q = await tanya('Masih Maklumat Arwah Lama?',
+                `Maklumat ini sama seperti hebahan ${d.nama}:\n\n` + baki.map(x => `${x[0]}: ${x[1]}`).join('\n'),
+                'Kosongkan & isi semula', 'Memang sama, teruskan');
+            if (q === 'a') {
+                baki.forEach(x => x[2].forEach(id => { $(id).value = ''; }));
+                tulisLS(DRAF_KEY, null);          // borang kini hebahan baru: hantaran seterusnya tidak ditanya lagi
+                kemaskiniEditUI();
+                update();
+                $(baki[0][2][0]).scrollIntoView({ behavior: 'smooth', block: 'center' });
+                toast('Belum dihantar. Isi maklumat arwah baru, kemudian tekan hantar.', 'warn');
+                return null;
+            }
+            if (!q) { toast('Belum dihantar.', 'warn'); return null; }
+        }
+        return idBaru();
+    }
+
+    // Rekod hebahan yang dihantar dari telefon ini. Ditulis SEBELUM hantaran: jika jawapan GAS tidak sampai
+    // (cth telefon beralih ke WhatsApp), hantar semula guna ID yang sama dan tidak menjadi dua hebahan.
+    function catatDraf(id, tambah) {
+        const lama = bacaDraf();
+        const asas = lama && lama.id === id ? { edit: !!lama.edit, sig: lama.sig || '' } : { edit: false, sig: '' };
+        tulisLS(DRAF_KEY, JSON.stringify(Object.assign(asas, {
+            id: id, nama: gV('nm').toUpperCase().trim(), trk: gV('trk'),
+            ws: gV('ws').trim(), alm: gV('alm').trim(), thlEx: gV('thlEx').trim()
+        }, tambah || {})));
+        kemaskiniEditUI();
+    }
+
+    async function hantar() {
         const errs = validate(false);
         if (errs.length) {
             toast('Sila lengkapkan ruangan wajib (*)', 'err');
@@ -1065,13 +1119,15 @@
             if (firstErr) firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        const id = await tentukanId();
+        if (!id) return;
         const teks = janaMesej();
         // WhatsApp dibuka dahulu, terus dalam klik (elak sekatan pop-up)
         window.open(`https://wa.me/?text=${encodeURIComponent(teks)}`, '_blank');
 
         const kod = bacaLS(ADMIN_KEY);
-        if (!kod) { toast('Membuka WhatsApp...', 'ok'); return; }
-        terbitKeWeb(kod, teks);
+        if (!kod) { catatDraf(id); toast('Membuka WhatsApp...', 'ok'); return; }
+        await terbitKeWeb(kod, teks, id);
     }
 
     // ===== PENERBITAN KE LAMAN WEB =====
@@ -1083,35 +1139,8 @@
         return 'tkz-' + r.replace(/-/g, '').slice(0, 20);
     }
 
-    // Jarak edit ringkas (Levenshtein) untuk kenal pasti pembetulan salah taip
-    function jarak(a, b) {
-        const m = a.length, n = b.length;
-        let prev = Array.from({ length: n + 1 }, (_, j) => j);
-        for (let i = 1; i <= m; i++) {
-            const cur = [i];
-            for (let j = 1; j <= n; j++) {
-                cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-            }
-            prev = cur;
-        }
-        return prev[n];
-    }
-
-    // Guna ID yang sama jika ini pembetulan hebahan terakhir (tarikh meninggal sama
-    // dan nama hampir sama). Jika arwah lain, cipta ID baru supaya tidak tertindih.
     function bacaDraf() {
         try { return JSON.parse(bacaLS(DRAF_KEY) || 'null'); } catch (e) { return null; }
-    }
-
-    function pilihId(nama, trk) {
-        const d = bacaDraf();
-        // Mod edit (dimuat dari laman web): sentiasa timpa rekod asal, walau nama/tarikh diubah
-        if (d && d.id && d.edit) return d.id;
-        if (d && d.id && d.trk === trk) {
-            const had = Math.max(3, Math.floor(Math.max(nama.length, d.nama.length) * 0.3));
-            if (jarak(nama, d.nama) <= had) return d.id;
-        }
-        return idBaru();
     }
 
     function binaHebahan(teks) {
@@ -1174,9 +1203,8 @@
         });
     }
 
-    async function terbitKeWeb(kod, teks) {
+    async function terbitKeWeb(kod, teks, id) {
         const h = binaHebahan(teks);
-        const id = pilihId(h.nama, h.tarikhMeninggal);
 
         // Hantar semula rekod sedia ada: pastikan tiada telefon lain mengubahnya sejak kali terakhir
         const d = bacaDraf();
@@ -1187,7 +1215,7 @@
                     'Hebahan ini sudah dipadam atau tamat tempoh di laman web. Terbitkan semula?',
                     'Terbit semula', 'Jangan terbit');
                 if (p !== 'a') { toast('Tidak diterbit ke laman web. WhatsApp tetap dibuka.', 'warn'); return; }
-            } else if (rek && tandatangan(rek) !== d.sig) {
+            } else if (rek && tandatangan(rek) !== d.sig && tandatangan(rek) !== d.sigHantar) {   // sigHantar = hantaran sendiri yang jawapannya tidak sampai
                 const p = await tanya('Telah Dikemas Kini',
                     'Hebahan ini telah dibetulkan dari telefon lain selepas anda menghantarnya. Menghantar sekarang akan menimpa pembetulan tersebut.',
                     'Muat versi terkini', 'Timpa juga');
@@ -1200,6 +1228,7 @@
             }
         }
 
+        catatDraf(id, { sigHantar: tandatangan(Object.assign({}, h, { jantina: h.jantina === 'p' ? 'P' : 'L' })) });
         toast('Membuka WhatsApp & menerbit ke laman web...', 'ok');
         try {
             // text/plain: elak CORS preflight (GAS tidak sokong OPTIONS)
@@ -1211,12 +1240,10 @@
             });
             const out = await res.json();
             if (out.ok) {
-                const lama = bacaDraf();
-                const edit = !!(lama && lama.edit && lama.id === out.id);
                 // Simpan tandatangan versi yang kini di laman web (untuk semakan konflik seterusnya)
                 const rek = await ambilRekod(out.id);
-                tulisLS(DRAF_KEY, JSON.stringify({ id: out.id, nama: h.nama, trk: h.tarikhMeninggal, edit: edit, sig: rek ? tandatangan(rek) : '' }));
-                kemaskiniEditUI();
+                const kini = bacaDraf();
+                if (kini && kini.id === out.id) tulisLS(DRAF_KEY, JSON.stringify(Object.assign(kini, { sig: rek ? tandatangan(rek) : '' })));
                 toast(out.tindakan === 'kemaskini'
                     ? '✓ Hebahan di laman web dikemas kini'
                     : '✓ Dihantar ke WhatsApp & laman web masjid', 'ok');
@@ -1226,7 +1253,7 @@
                 toast('Gagal terbit ke laman web: ' + (out.ralat || 'ralat tidak diketahui'), 'err');
             }
         } catch (e) {
-            toast('Tiada sambungan. Hebahan belum diterbit ke laman web, tekan hantar semula.', 'warn');
+            toast('Tidak pasti sampai ke laman web. Tekan hantar semula, hebahan tidak akan berganda.', 'warn');
         }
     }
 
@@ -1310,7 +1337,7 @@
         $('ws').value = h.telWaris || '';
         $('hbg').value = h.hubungan || '';
 
-        tulisLS(DRAF_KEY, JSON.stringify({ id: h.id, nama: h.nama, trk: h.tarikhMeninggal, edit: true, sig: tandatangan(h) }));
+        catatDraf(h.id, { edit: true, sig: tandatangan(h), sigHantar: '' });
         tutupSenarai();
         update();
         kemaskiniEditUI();
