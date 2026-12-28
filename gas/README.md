@@ -5,6 +5,14 @@ Bot: **Bot Biro Khairat MKSLB** (@bkmkslbbot).
 
 ---
 
+## Naik taraf ke v3.1 (amaran bila bot gagal) · ±3 minit
+
+Tiada property baru. Tampal `Code.gs` v3.1 → **Save** → **Deploy → Manage deployments → ✏️ → New version → Deploy**.
+
+Bila pratonton Telegram kepada Adib gagal, GAS cuba sekali lagi secara automatik. Jika masih gagal, borang e-Takziah papar amaran **"Adib Belum Dimaklumkan"** dengan butang **🔁 Cuba semula** atau **Saya WhatsApp Adib sendiri**. Hebahan tetap tersimpan di laman web.
+
+---
+
 ## Naik taraf ke v3 (Page Facebook) · ±15 minit
 
 Lakukan dari komputer. Butang ✅ yang sama akan post ke Group **dan** Page FB.
@@ -105,6 +113,7 @@ Kod pasangan dibuang sebaik kedua-duanya selesai, jadi orang lain tidak boleh gu
 | Berlaku | Bot buat |
 |---|---|
 | Admin tekan 🚀 dalam e-Takziah | Hantar pratonton kepada anda dengan **✅ Terbit ke Group & FB** / **✖️ Abaikan** |
+| Pratonton gagal sampai (2 cubaan) | Borang admin papar amaran *Adib Belum Dimaklumkan* + **🔁 Cuba semula** |
 | Anda tekan ✅ | Post ke group + pin, dan post ke Page FB. Pratonton bertukar *✅ DITERBITKAN · Group ✅ · FB ✅* |
 | Hebahan dibetulkan (admin atau anda) | Pratonton baru dengan **✅ Kemas kini post Group & FB** → kedua-dua post asal diedit, tiada post kedua |
 | FB gagal (token / rangkaian) | Group tetap dipost. Pratonton tunjuk *FB ❌* + sebab + butang **🔁 Cuba semula FB** |

@@ -1189,8 +1189,9 @@
     }
 
     // Modal pilihan: pulangkan 'a' (butang utama), 'b' (butang kedua) atau null (batal)
-    function tanya(tajuk, teks, labelA, labelB) {
+    function tanya(tajuk, teks, labelA, labelB, tanpaBatal) {
         return new Promise(selesai => {
+            $('konflikBatal').style.display = tanpaBatal ? 'none' : 'inline-block';
             $('konflikTajuk').textContent = tajuk;
             $('konflikTeks').textContent = teks;
             $('konflikA').textContent = labelA;
@@ -1247,6 +1248,7 @@
                 toast(out.tindakan === 'kemaskini'
                     ? '✓ Hebahan di laman web dikemas kini'
                     : '✓ Dihantar ke WhatsApp & laman web masjid', 'ok');
+                if (out.pratonton === false) await amaranPratonton(kod, id, h);
             } else if (out.ralat === 'Tidak dibenarkan') {
                 toast('Kod Admin tidak sah. Hebahan tidak diterbit ke laman web.', 'err');
             } else {
@@ -1255,6 +1257,28 @@
         } catch (e) {
             toast('Tidak pasti sampai ke laman web. Tekan hantar semula, hebahan tidak akan berganda.', 'warn');
         }
+    }
+
+    // Bot Telegram gagal menghantar pratonton kepada Adib: amaran kekal (admin mungkin sedang di WhatsApp)
+    async function amaranPratonton(kod, id, h) {
+        for (let cubaan = 1; cubaan <= 3; cubaan++) {
+            const p = await tanya('Adib Belum Dimaklumkan',
+                'Hebahan sudah ada di WhatsApp dan laman web masjid, tetapi Bot Biro Khairat gagal menghantarnya kepada Adib untuk diterbit ke Telegram & Facebook.',
+                '🔁 Cuba semula', 'Saya WhatsApp Adib sendiri', true);
+            if (p !== 'a') return;
+            toast('Memaklumkan Adib...', 'ok');
+            try {
+                const res = await fetch(GAS_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ token: kod, id: id, hebahan: h }),
+                    redirect: 'follow'
+                });
+                const out = await res.json();
+                if (out.ok && out.pratonton !== false) { toast('✓ Adib telah dimaklumkan', 'ok'); return; }
+            } catch (e) { /* cuba lagi melalui modal */ }
+        }
+        toast('Masih gagal. Sila WhatsApp Adib.', 'warn');
     }
 
     function kemaskiniAdminUI() {

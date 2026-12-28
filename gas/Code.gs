@@ -1,5 +1,5 @@
 /**
- * e-Takziah MKSLB · Backend Hebahan  (v3 · Bot Biro Khairat MKSLB + Page FB)
+ * e-Takziah MKSLB · Backend Hebahan  (v3.1 · Bot Biro Khairat MKSLB + Page FB)
  * ------------------------------------------------------------
  *   e-Takziah ──POST──► GAS (doPost) ──► Sheet "Hebahan"
  *                              └──► Telegram: pratonton kepada Adib
@@ -132,10 +132,15 @@ function doPost(e) {
     lock.releaseLock();
   }
 
-  // 5. Pratonton kepada Adib (gagal Telegram tidak menjejaskan e-Takziah)
-  tgCuba_(() => tgPratonton_(id, baris[COL.TEKS], tindakan, sudahDiGroup));
+  // 5. Pratonton kepada Adib (gagal Telegram tidak menjejaskan e-Takziah).
+  //    Cuba sekali lagi jika gagal; jika masih gagal, borang diberitahu (pratonton: false)
+  //    supaya admin boleh cuba semula atau maklumkan Adib sendiri.
+  const hantarPratonton = () => tgCuba_(() => tgPratonton_(id, baris[COL.TEKS], tindakan, sudahDiGroup)) || { ok: false, ralat: 'ralat sambungan' };
+  let pv = hantarPratonton();
+  if (!pv.ok && !pv.tiadaBot) { Utilities.sleep(1500); pv = hantarPratonton(); }
+  if (!pv.ok) console.warn('Pratonton gagal: ' + id + ' · ' + pv.ralat);
 
-  return jsonOut_({ ok: true, id: id, tindakan: tindakan, tamat: baris[COL.TAMAT] });
+  return jsonOut_({ ok: true, id: id, tindakan: tindakan, tamat: baris[COL.TAMAT], pratonton: !!pv.ok });
 }
 
 // ============================================================
@@ -542,13 +547,13 @@ function tgButang_(q) {
 
 function tgPratonton_(id, teks, tindakan, sudahDiGroup) {
   const admin = prop_(P.TG_ADMIN);
-  if (!admin || !prop_(P.TG_TOKEN)) return;
+  if (!admin || !prop_(P.TG_TOKEN)) return { ok: false, tiadaBot: true, ralat: 'Bot belum disambung' };
   const kepala = tindakan === 'baru'
     ? '🆕 HEBAHAN BARU · menunggu kelulusan anda'
     : '✏️ HEBAHAN DIKEMAS KINI · menunggu kelulusan anda';
   const tempat = fbAktif_() ? 'Group & FB' : 'Group';
   const butangUtama = sudahDiGroup ? '✅ Kemas kini post ' + tempat : '✅ Terbit ke ' + tempat;
-  tgApi_('sendMessage', {
+  const r = tgApi_('sendMessage', {
     chat_id: admin,
     text: kepala + '\n━━━━━━━━━━━━━━━━\n\n' + teks,
     disable_web_page_preview: true,
@@ -557,6 +562,7 @@ function tgPratonton_(id, teks, tindakan, sudahDiGroup) {
       { text: '✖️ Abaikan', callback_data: 'x|' + id }
     ]] }
   });
+  return r && r.ok ? { ok: true } : { ok: false, ralat: (r && r.description) || 'ralat Telegram' };
 }
 
 function tgTanyaPadam_(id) {
